@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ห้องลับ — MTSAT Connect</title>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=DM+Sans:wght@400;500;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <div class="spine"></div>
+  <header style="display:flex; align-items:center; gap:16px;">
+    <img src="logo.png" style="width: 60px; height: 60px; object-fit: contain; flex-shrink: 0;" alt="MTSAT Logo">
+    <div>
+      <div class="eyebrow">สหพันธ์นิสิตนักศึกษาเทคนิคการแพทย์แห่งประเทศไทย</div>
+      <h1>MTSAT Connect</h1>
+      <div class="sub">ประชาสัมพันธ์ส่วนกลาง + พื้นที่แชร์ไฟล์เฉพาะกลุ่ม</div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <a class="tab-btn" href="index.html">ประกาศ</a>
+  </nav>
+
+  <main>
+    <div id="not-logged-in" style="display:none;">
+      <div class="seal-wrap">
+        <div class="seal"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2L4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-4z" stroke="white" stroke-width="1.6"/></svg></div>
+        <div class="seal-title">พื้นที่นี้ต้องมีคำเชิญ</div>
+        <div class="seal-desc">คุณต้อง login หรือสมัครสมาชิกด้วยรหัสเชิญก่อน</div>
+      </div>
+      <a class="btn btn-wax" style="display:block; text-align:center; text-decoration:none; margin-bottom:8px;" href="login.html">เข้าสู่ระบบ</a>
+      <a class="btn btn-ghost" style="display:block; text-align:center; text-decoration:none;" href="register.html">กรอกรหัสเชิญ</a>
+    </div>
+
+    <div id="denied" style="display:none;">
+      <div class="seal-wrap">
+        <div class="seal" style="background: radial-gradient(circle at 35% 30%, #D84B4B, var(--red-dominant) 65%, var(--red-dark) 100%);"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2L4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-4z" stroke="white" stroke-width="1.6"/></svg></div>
+        <div class="seal-title">ปฏิเสธการเข้าถึง</div>
+        <div class="seal-desc">หน้านี้เฉพาะเจ้าหน้าที่ (Officer / Admin) เท่านั้นที่มีสิทธิ์เข้าถึง</div>
+      </div>
+      <a class="btn btn-primary" style="display:block; text-align:center; text-decoration:none; width:100%;" href="index.html">กลับหน้าแรก</a>
+    </div>
+
+    <div id="unlocked" style="display:none;">
+      <div class="layout-grid">
+        <!-- Left Column: Scope Bar and Admin Upload Form -->
+        <div>
+          <div class="scope-bar">
+            <span>สิทธิ์ของคุณ: <span class="role" id="roleLabel"></span></span>
+            <span style="color:var(--leaf-dark); cursor:pointer; font-weight:600;" id="logoutBtn">ออกจากระบบ</span>
+          </div>
+
+          <div id="adminUpload" style="display:none; margin-top:0px;">
+            <div class="post" style="border-color:var(--wax);">
+              <span class="tag" style="background:rgba(166,101,58,.12); color:var(--wax-dark);">แปะไฟล์ใหม่ (admin เท่านั้น)</span>
+              <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+                <label class="field">ชื่อไฟล์ <input type="text" id="fileTitle"></label>
+                <label class="field">ประเภท <input type="text" id="fileType" placeholder="เช่น PDF, XLS"></label>
+                <label class="field">รุ่น (cohortYear) <input type="text" id="cohortYear"></label>
+                <label class="field">ตำแหน่ง (position) <input type="text" id="position"></label>
+                <label class="field">เลือกไฟล์ <input type="file" id="fileInput"></label>
+                <button class="btn btn-wax" id="uploadBtn" style="width:100%;">อัปโหลด</button>
+              </div>
+              <p class="hint" id="uploadResult" style="margin-top:10px;"></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Files List -->
+        <div>
+          <div class="eyebrow" style="margin-bottom:12px;">ไฟล์ในห้องลับ</div>
+          <div id="fileList"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+  import { supabase, SECRET_BUCKET } from "./js/supabase-client.js";
+
+  document.getElementById("logoutBtn").addEventListener("click", async () => {
+    await supabase.auth.signOut();
+    window.location.href = "index.html";
+  });
+
+  async function renderFiles() {
+    const { data: files, error } = await supabase.from("files").select("*").order("uploaded_at", { ascending: false });
+    const listEl = document.getElementById("fileList");
+    if (error) { listEl.innerHTML = `<p class="empty">โหลดไฟล์ไม่สำเร็จ: ${error.message}</p>`; return; }
+    if (!files.length) { listEl.innerHTML = `<p class="empty">ยังไม่มีไฟล์ในห้องลับ</p>`; return; }
+
+    listEl.innerHTML = "";
+    files.forEach(f => {
+      const { data } = supabase.storage.from(SECRET_BUCKET).getPublicUrl(f.storage_path);
+      const row = document.createElement("div");
+      row.className = "file-row";
+      row.innerHTML = `
+        <div class="ic">${(f.file_type ?? "FILE").toUpperCase()}</div>
+        <div class="info">
+          <div class="name">${f.title}</div>
+          <div class="scope-tag">scope: ${f.scope_cohort_year ? "รุ่น " + f.scope_cohort_year : ""}${f.scope_position ? " · " + f.scope_position : ""}</div>
+        </div>
+        <div class="dl"><button class="btn btn-leaf dl-btn" style="padding: 8px 12px; font-size: 11px;">ดาวน์โหลดเอกสาร</button></div>
+      `;
+      row.querySelector(".dl-btn").addEventListener("click", () => window.open(data.publicUrl, "_blank"));
+      listEl.appendChild(row);
+    });
+    // หมายเหตุ: RLS (Row Level Security) กรองผลลัพธ์จาก .select() ให้อัตโนมัติแล้ว
+    // แถวที่เห็นในนี้คือแถวที่ผู้ใช้คนนี้ "มีสิทธิ์" อยู่แล้วเท่านั้น ไม่ต้องกรองซ้ำฝั่ง client
+  }
+
+  async function init() {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { document.getElementById("not-logged-in").style.display = "block"; return; }
+
+    const { data: profile, error } = await supabase.from("profiles").select("*").eq("id", session.user.id).single();
+    if (error || !profile) {
+      document.getElementById("not-logged-in").style.display = "block";
+      return;
+    }
+
+    const isAllowed = ["officer", "admin"].includes(profile.role);
+    if (!isAllowed) {
+      document.getElementById("denied").style.display = "block";
+      return;
+    }
+
+    document.getElementById("unlocked").style.display = "block";
+    document.getElementById("roleLabel").textContent =
+      `${profile.role.toUpperCase()}` +
+      (profile.cohort_year ? ` · รุ่น ${profile.cohort_year}` : "") +
+      (profile.position ? ` · ${profile.position}` : "");
+
+    // Add dynamic tabs
+    const tabsEl = document.querySelector(".tabs");
+    
+    const secretTab = document.createElement("a");
+    secretTab.className = "tab-btn secret active";
+    secretTab.href = "dashboard.html";
+    secretTab.textContent = "ห้องลับ";
+    tabsEl.appendChild(secretTab);
+
+    const manageTab = document.createElement("a");
+    manageTab.className = "tab-btn";
+    manageTab.href = "admin.html";
+    manageTab.textContent = "จัดการ";
+    tabsEl.appendChild(manageTab);
+
+    if (profile.role === "admin") document.getElementById("adminUpload").style.display = "block";
+
+    renderFiles();
+  }
+  init();
+
+  document.getElementById("uploadBtn")?.addEventListener("click", async () => {
+    const resultEl = document.getElementById("uploadResult");
+    const file = document.getElementById("fileInput").files[0];
+    if (!file) { resultEl.textContent = "กรุณาเลือกไฟล์"; return; }
+
+    const cohortYear = document.getElementById("cohortYear").value.trim();
+    const position = document.getElementById("position").value.trim();
+    const path = `${cohortYear || "position-" + position}/${Date.now()}-${file.name}`;
+
+    const { error: uploadErr } = await supabase.storage.from(SECRET_BUCKET).upload(path, file);
+    if (uploadErr) { resultEl.textContent = "อัปโหลดไม่สำเร็จ: " + uploadErr.message; resultEl.style.color = "#b03a2e"; return; }
+
+    const { error: insertErr } = await supabase.from("files").insert({
+      title: document.getElementById("fileTitle").value,
+      file_type: document.getElementById("fileType").value,
+      storage_path: path,
+      scope_cohort_year: cohortYear || null,
+      scope_position: position || null
+    });
+    if (insertErr) { resultEl.textContent = "บันทึกข้อมูลไม่สำเร็จ: " + insertErr.message; resultEl.style.color = "#b03a2e"; return; }
+
+    resultEl.textContent = "อัปโหลดสำเร็จ";
+    resultEl.style.color = "var(--leaf-dark)";
+    renderFiles();
+  });
+</script>
+</body>
+</html>

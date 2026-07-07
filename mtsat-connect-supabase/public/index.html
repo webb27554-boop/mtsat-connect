@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MTSAT Connect</title>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=DM+Sans:wght@400;500;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <div class="spine"></div>
+  <header style="display:flex; align-items:center; gap:16px;">
+    <img src="logo.png" style="width: 60px; height: 60px; object-fit: contain; flex-shrink: 0;" alt="MTSAT Logo">
+    <div>
+      <div class="eyebrow">สหพันธ์นิสิตนักศึกษาเทคนิคการแพทย์แห่งประเทศไทย</div>
+      <h1>MTSAT Connect</h1>
+      <div class="sub">ประชาสัมพันธ์ส่วนกลาง + พื้นที่แชร์ไฟล์เฉพาะกลุ่ม</div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <a class="tab-btn active" href="index.html">ประกาศ</a>
+  </nav>
+
+  <main>
+    <div class="layout-grid">
+      <!-- Left Column (Side Bar): User Status & Post Form -->
+      <div id="sideCol">
+        <!-- User status card will render here -->
+        <div id="userStatusCard" style="display:none;" class="scope-bar">
+          <div style="display:flex; flex-direction:column; gap:4px;">
+            <span>สิทธิ์ของคุณ: <span class="role" id="roleLabel">GUEST</span></span>
+            <span style="font-size:10px; color:var(--ink-soft);" id="userEmail"></span>
+          </div>
+          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px;">
+            <span style="color:var(--red-dominant); cursor:pointer; font-weight:600; font-size:12px;" id="editProfileBtn">แก้ไขข้อมูล</span>
+            <span style="color:var(--ink-soft); cursor:pointer; font-weight:600; font-size:12px;" id="logoutBtn">ออกจากระบบ</span>
+          </div>
+        </div>
+
+        <!-- Edit Profile Form (hidden by default) -->
+        <div id="profileEditForm" style="display:none;" class="post">
+          <span class="tag">แก้ไขข้อมูลส่วนตัว</span>
+          <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+            <label class="field">ชื่อ-นามสกุล <input type="text" id="profileName"></label>
+            <label class="field">รุ่น (ปี) <input type="text" id="profileCohort" placeholder="เช่น 2568"></label>
+            <label class="field">ตำแหน่ง <input type="text" id="profilePosition" placeholder="เช่น ประธาน, ประชาสัมพันธ์"></label>
+            <button class="btn btn-leaf" id="saveProfileBtn" style="width:100%;">บันทึกข้อมูล</button>
+            <button class="btn btn-ghost" id="cancelProfileBtn" style="width:100%;">ยกเลิก</button>
+          </div>
+          <p class="hint" id="profileResult" style="margin-top:10px;"></p>
+        </div>
+        
+        <a id="loginLink" class="btn btn-wax" style="display:none; text-align:center; text-decoration:none; width:100%; margin-bottom:16px;" href="login.html">เข้าสู่ระบบ</a>
+        
+        <!-- Create announcement form (only visible for officer/admin) -->
+        <div id="staffPostForm" style="display:none;" class="post">
+          <span class="tag" id="formHeader">โพสต์ประกาศใหม่</span>
+          <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+            <label class="field">หัวข้อ <input type="text" id="postTitle"></label>
+            <label class="field">แท็ก <input type="text" id="postTag" placeholder="เช่น กิจกรรม, ประกาศ"></label>
+            <label class="field">เนื้อหา <textarea id="postContent" rows="3" style="width:100%; padding:10px; border:1px solid var(--line); border-radius:4px; font-family:inherit;"></textarea></label>
+            <label class="field" id="postImageLabel">แนบรูป (ไม่บังคับ) <input type="file" id="postImage" accept="image/*"></label>
+            <button class="btn btn-leaf" id="postBtn" style="width:100%;">โพสต์ประกาศ</button>
+            <button class="btn btn-ghost" id="cancelEditBtn" style="width:100%; display:none;">ยกเลิกการแก้ไข</button>
+          </div>
+          <p class="hint" id="postResult" style="margin-top:10px;"></p>
+        </div>
+      </div>
+      
+      <!-- Right Column: Announcements Feed -->
+      <div>
+        <div class="eyebrow" style="margin-bottom:12px;">กระดานประกาศข่าวสาร</div>
+        <div id="feed">
+          <p class="loading">กำลังโหลดประกาศ...</p>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+  import { supabase, PUBLIC_BUCKET } from "./js/supabase-client.js";
+
+  let myRole = null;
+  let myProfile = null;
+
+  async function checkUserSession() {
+    const userCard = document.getElementById("userStatusCard");
+    const loginLink = document.getElementById("loginLink");
+    const staffForm = document.getElementById("staffPostForm");
+    const { data: { session } } = await supabase.auth.getSession();
+
+    if (session) {
+      userCard.style.display = "flex";
+      loginLink.style.display = "none";
+      document.getElementById("userEmail").textContent = session.user.email;
+
+      const { data: profile } = await supabase.from("profiles").select("*").eq("id", session.user.id).single();
+      if (profile) {
+        myProfile = profile;
+        myRole = profile.role;
+        document.getElementById("roleLabel").textContent = myRole.toUpperCase();
+
+        if (["officer", "admin"].includes(myRole)) {
+          staffForm.style.display = "block";
+          
+          const tabsEl = document.querySelector(".tabs");
+          
+          // Add dynamic "ห้องลับ" tab
+          const secretTab = document.createElement("a");
+          secretTab.className = "tab-btn secret";
+          secretTab.href = "dashboard.html";
+          secretTab.textContent = "ห้องลับ";
+          tabsEl.appendChild(secretTab);
+          
+          // Add dynamic "จัดการ" tab
+          const manageTab = document.createElement("a");
+          manageTab.className = "tab-btn";
+          manageTab.href = "admin.html";
+          manageTab.textContent = "จัดการ";
+          tabsEl.appendChild(manageTab);
+        }
+      }
+    } else {
+      userCard.style.display = "none";
+      loginLink.style.display = "block";
+      staffForm.style.display = "none";
+    }
+  }
+
+  document.getElementById("logoutBtn").addEventListener("click", async () => {
+    await supabase.auth.signOut();
+    window.location.reload();
+  });
+
+  // Edit Profile button
+  document.getElementById("editProfileBtn").addEventListener("click", () => {
+    if (!myProfile) return;
+    document.getElementById("profileName").value = myProfile.name || "";
+    document.getElementById("profileCohort").value = myProfile.cohort_year || "";
+    document.getElementById("profilePosition").value = myProfile.position || "";
+    
+    // Toggle form display
+    document.getElementById("profileEditForm").style.display = "block";
+    document.getElementById("profileResult").textContent = "";
+    document.getElementById("profileEditForm").scrollIntoView({ behavior: "smooth" });
+  });
+
+  // Cancel edit profile
+  document.getElementById("cancelProfileBtn").addEventListener("click", () => {
+    document.getElementById("profileEditForm").style.display = "none";
+  });
+
+  // Save profile updates
+  document.getElementById("saveProfileBtn").addEventListener("click", async () => {
+    const resultEl = document.getElementById("profileResult");
+    resultEl.textContent = "";
+    
+    const nameVal = document.getElementById("profileName").value.trim();
+    const cohortVal = document.getElementById("profileCohort").value.trim();
+    const positionVal = document.getElementById("profilePosition").value.trim();
+    
+    if (!nameVal) {
+      resultEl.textContent = "กรุณากรอกชื่อ-นามสกุล";
+      resultEl.style.color = "#b03a2e";
+      return;
+    }
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return;
+
+    const { error } = await supabase.from("profiles").update({
+      name: nameVal,
+      cohort_year: cohortVal || null,
+      position: positionVal || null
+    }).eq("id", session.user.id);
+
+    if (error) {
+      resultEl.textContent = "บันทึกไม่สำเร็จ: " + error.message;
+      resultEl.style.color = "#b03a2e";
+      return;
+    }
+
+    resultEl.textContent = "บันทึกข้อมูลสำเร็จ!";
+    resultEl.style.color = "var(--red-dominant)";
+    
+    // Hide form after 1s and refresh profile session
+    setTimeout(async () => {
+      document.getElementById("profileEditForm").style.display = "none";
+      await checkUserSession();
+    }, 1000);
+  });
+
+  let editingPostId = null;
+  let editingPostImagePath = null;
+
+  function resetForm() {
+    editingPostId = null;
+    editingPostImagePath = null;
+    document.getElementById("formHeader").textContent = "โพสต์ประกาศใหม่";
+    document.getElementById("postTitle").value = "";
+    document.getElementById("postTag").value = "";
+    document.getElementById("postContent").value = "";
+    document.getElementById("postImage").value = "";
+    document.getElementById("postBtn").textContent = "โพสต์ประกาศ";
+    document.getElementById("cancelEditBtn").style.display = "none";
+    document.getElementById("postImageLabel").style.display = "block";
+    document.getElementById("postResult").textContent = "";
+  }
+
+  document.getElementById("cancelEditBtn").addEventListener("click", resetForm);
+
+  document.getElementById("postBtn").addEventListener("click", async () => {
+    const resultEl = document.getElementById("postResult");
+    resultEl.textContent = "";
+    
+    const titleVal = document.getElementById("postTitle").value.trim();
+    const contentVal = document.getElementById("postContent").value.trim();
+    if (!titleVal || !contentVal) {
+      resultEl.textContent = "กรุณากรอกหัวข้อและเนื้อหาประกาศ";
+      resultEl.style.color = "#b03a2e";
+      return;
+    }
+
+    const { data: { session } } = await supabase.auth.getSession();
+    const { data: profile } = await supabase.from("profiles").select("name").eq("id", session.user.id).single();
+
+    if (editingPostId) {
+      // UPDATE mode
+      const { error } = await supabase.from("posts").update({
+        title: titleVal,
+        tag: document.getElementById("postTag").value.trim() || "ประกาศ",
+        content: contentVal,
+        author_name: profile?.name || "เจ้าหน้าที่"
+      }).eq("id", editingPostId);
+
+      if (error) {
+        resultEl.textContent = "แก้ไขไม่สำเร็จ: " + error.message;
+        resultEl.style.color = "#b03a2e";
+        return;
+      }
+
+      resultEl.textContent = "แก้ไขประกาศสำเร็จ!";
+      resultEl.style.color = "var(--red-dominant)";
+      
+      resetForm();
+      loadFeed();
+    } else {
+      // INSERT mode
+      let imagePath = null;
+      const img = document.getElementById("postImage").files[0];
+      if (img) {
+        imagePath = `${Date.now()}-${img.name}`;
+        const { error: upErr } = await supabase.storage.from(PUBLIC_BUCKET).upload(imagePath, img);
+        if (upErr) {
+          resultEl.textContent = "อัปโหลดรูปไม่สำเร็จ: " + upErr.message;
+          resultEl.style.color = "#b03a2e";
+          return;
+        }
+      }
+
+      const { error } = await supabase.from("posts").insert({
+        title: titleVal,
+        tag: document.getElementById("postTag").value.trim() || "ประกาศ",
+        content: contentVal,
+        image_path: imagePath,
+        author_name: profile?.name || "เจ้าหน้าที่",
+        author_id: session.user.id
+      });
+
+      if (error) {
+        resultEl.textContent = "โพสต์ไม่สำเร็จ: " + error.message;
+        resultEl.style.color = "#b03a2e";
+        return;
+      }
+
+      resultEl.textContent = "โพสต์ประกาศสำเร็จ!";
+      resultEl.style.color = "var(--red-dominant)";
+      
+      // Clear form
+      document.getElementById("postTitle").value = "";
+      document.getElementById("postTag").value = "";
+      document.getElementById("postContent").value = "";
+      document.getElementById("postImage").value = "";
+      
+      loadFeed();
+    }
+  });
+
+  async function loadFeed() {
+    const feedEl = document.getElementById("feed");
+    const { data: posts, error } = await supabase
+      .from("posts")
+      .select("*")
+      .order("published_at", { ascending: false })
+      .limit(50);
+
+    if (error) {
+      feedEl.innerHTML = `<p class="empty">โหลดประกาศไม่สำเร็จ: ${error.message}</p>`;
+      return;
+    }
+    if (!posts.length) {
+      feedEl.innerHTML = `<p class="empty">ยังไม่มีประกาศในตอนนี้</p>`;
+      return;
+    }
+    
+    const isStaff = ["officer", "admin"].includes(myRole);
+    feedEl.innerHTML = "";
+    
+    posts.forEach(p => {
+      let imgTag = "";
+      if (p.image_path) {
+        const { data } = supabase.storage.from(PUBLIC_BUCKET).getPublicUrl(p.image_path);
+        imgTag = `<img src="${data.publicUrl}" style="width:100%; border-radius:4px; margin-bottom:12px; max-height: 400px; object-fit: cover;">`;
+      }
+      
+      let adminControls = "";
+      if (isStaff) {
+        adminControls = `
+          <div style="display:flex; gap:8px; margin-top:8px; margin-bottom:14px;">
+            <button class="btn btn-ghost edit-btn" style="flex:1; padding: 10px 14px; font-size: 11px;">แก้ไข</button>
+            <button class="btn btn-ghost delete-btn" style="flex:1; padding: 10px 14px; font-size: 11px; border-color:var(--red-dominant); color:var(--red-dominant);">ลบ</button>
+          </div>
+        `;
+      }
+      
+      const el = document.createElement("div");
+      el.className = "post";
+      el.innerHTML = `
+        <span class="tag">${p.tag ?? "ประกาศ"}</span>
+        ${imgTag}
+        <h3>${p.title}</h3>
+        <p>${p.content}</p>
+        <button class="btn btn-ghost details-btn" style="width:100%; margin-top:10px; margin-bottom:14px;">ดูรายละเอียดกิจกรรม</button>
+        ${adminControls}
+        <div class="meta">${p.author_name} · ${new Date(p.published_at).toLocaleDateString("th-TH")}</div>
+      `;
+      
+      el.querySelector(".details-btn").addEventListener("click", () => {
+        alert(`หัวข้อ: ${p.title}\n\n${p.content}`);
+      });
+      
+      if (isStaff) {
+        el.querySelector(".edit-btn").addEventListener("click", () => {
+          editingPostId = p.id;
+          editingPostImagePath = p.image_path;
+          
+          document.getElementById("formHeader").textContent = "แก้ไขประกาศ";
+          document.getElementById("postTitle").value = p.title;
+          document.getElementById("postTag").value = p.tag || "";
+          document.getElementById("postContent").value = p.content;
+          document.getElementById("postBtn").textContent = "บันทึกการแก้ไข";
+          document.getElementById("cancelEditBtn").style.display = "block";
+          document.getElementById("postImageLabel").style.display = "none";
+          
+          document.getElementById("staffPostForm").scrollIntoView({ behavior: "smooth" });
+        });
+        
+        el.querySelector(".delete-btn").addEventListener("click", async () => {
+          if (!confirm("คุณต้องการลบประกาศนี้ใช่หรือไม่?")) return;
+          
+          const { error } = await supabase.from("posts").delete().eq("id", p.id);
+          if (error) {
+            alert("ลบไม่สำเร็จ: " + error.message);
+            return;
+          }
+          
+          alert("ลบประกาศสำเร็จ!");
+          loadFeed();
+        });
+      }
+      
+      feedEl.appendChild(el);
+    });
+  }
+
+  // Run on load
+  async function init() {
+    await checkUserSession();
+    await loadFeed();
+  }
+  init();
+</script>
+</body>
+</html>

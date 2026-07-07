@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>เข้าสู่ระบบ — MTSAT Connect</title>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=DM+Sans:wght@400;500;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app app-auth">
+  <div class="spine"></div>
+  <header style="display:flex; align-items:center; gap:16px;">
+    <img src="logo.png" style="width: 60px; height: 60px; object-fit: contain; flex-shrink: 0;" alt="MTSAT Logo">
+    <div>
+      <div class="eyebrow">สมาชิก</div>
+      <h1>เข้าสู่ระบบ</h1>
+      <div class="sub">สำหรับสมาชิกที่สมัครแล้ว</div>
+    </div>
+  </header>
+
+  <main>
+    <label class="field">อีเมล <input type="email" id="email"></label>
+    <label class="field">รหัสผ่าน <input type="password" id="password"></label>
+    <button class="btn btn-leaf" style="width:100%; margin-top:10px;" id="loginBtn">เข้าสู่ระบบ</button>
+    <p class="hint" id="err" style="color:#b03a2e; margin-top:8px;"></p>
+    <p class="hint" style="margin-top:16px;">ยังไม่มีบัญชี? <a href="register.html">สมัครด้วยรหัสเชิญ</a></p>
+  </main>
+</div>
+
+<script type="module">
+  import { supabase } from "./js/supabase-client.js";
+
+  document.getElementById("loginBtn").addEventListener("click", async () => {
+    const errEl = document.getElementById("err");
+    errEl.textContent = "";
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) { errEl.textContent = error.message; return; }
+    window.location.href = "dashboard.html";
+  });
+</script>
+</body>
+</html>

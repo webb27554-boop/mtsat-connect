@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>จัดการ — MTSAT Connect</title>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=DM+Sans:wght@400;500;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+  <div class="spine"></div>
+  <header style="display:flex; align-items:center; gap:16px;">
+    <img src="logo.png" style="width: 60px; height: 60px; object-fit: contain; flex-shrink: 0;" alt="MTSAT Logo">
+    <div>
+      <div class="eyebrow">เฉพาะ officer / admin</div>
+      <h1>จัดการ</h1>
+      <div class="sub">โพสต์ประกาศ และออกรหัสเชิญ</div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <a class="tab-btn" href="index.html">ประกาศ</a>
+  </nav>
+
+  <main>
+    <div id="denied" style="display:none;"><p class="empty">หน้านี้สำหรับ officer หรือ admin เท่านั้น</p></div>
+
+    <div id="content" style="display:none;">
+      <div class="layout-grid">
+        <!-- Left Column: Create Invite Form -->
+        <div class="post" style="border-color:var(--wax); margin-top:0px;">
+          <span class="tag" style="background:rgba(166,101,58,.12); color:var(--wax-dark);">สร้างรหัสเชิญใหม่</span>
+          <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+            <label class="field">มอบสิทธิ์ให้
+              <select id="roleSelect">
+                <option value="member">Member</option>
+                <option value="officer" class="admin-only">Officer</option>
+                <option value="admin" class="admin-only">Admin</option>
+              </select>
+            </label>
+            <label class="field">รุ่น (cohortYear) <input type="text" id="cohortInput" placeholder="เช่น 2568"></label>
+            <label class="field">ตำแหน่ง (position) <input type="text" id="positionInput"></label>
+            <label class="field">จำนวนครั้งที่ใช้ได้ <input type="number" id="maxUsesInput" value="1" min="1"></label>
+            <label class="field">หมดอายุใน (วัน) <input type="number" id="expiresInput" value="30" min="1"></label>
+            <button class="btn btn-wax" id="createInviteBtn" style="width:100%;">สร้างลิงก์เชิญ</button>
+          </div>
+          <p class="hint" id="createResult" style="margin-top:10px;"></p>
+        </div>
+
+        <!-- Right Column: Invite List -->
+        <div>
+          <div class="eyebrow" style="margin-bottom:12px;">รหัสที่ใช้งานอยู่</div>
+          <div id="inviteList"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+  import { supabase } from "./js/supabase-client.js";
+
+  let myRole = null;
+
+  async function init() {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { document.getElementById("denied").style.display = "block"; return; }
+
+    const { data: profile } = await supabase.from("profiles").select("*").eq("id", session.user.id).single();
+    myRole = profile?.role;
+    const isAllowed = ["officer", "admin"].includes(myRole);
+    document.getElementById("denied").style.display = isAllowed ? "none" : "block";
+    document.getElementById("content").style.display = isAllowed ? "block" : "none";
+    if (!isAllowed) return;
+
+    const tabsEl = document.querySelector(".tabs");
+    
+    const secretTab = document.createElement("a");
+    secretTab.className = "tab-btn secret";
+    secretTab.href = "dashboard.html";
+    secretTab.textContent = "ห้องลับ";
+    tabsEl.appendChild(secretTab);
+
+    const manageTab = document.createElement("a");
+    manageTab.className = "tab-btn active";
+    manageTab.href = "admin.html";
+    manageTab.textContent = "จัดการ";
+    tabsEl.appendChild(manageTab);
+
+    if (myRole !== "admin") {
+      document.querySelectorAll(".admin-only").forEach(el => el.remove());
+    }
+    loadInvites();
+  }
+  init();
+
+  async function loadInvites() {
+    const { data: invites, error } = await supabase.from("invites").select("*").eq("status", "active").order("created_at", { ascending: false });
+    const listEl = document.getElementById("inviteList");
+    if (error) { listEl.innerHTML = `<p class="empty">${error.message}</p>`; return; }
+    if (!invites.length) { listEl.innerHTML = `<p class="empty">ยังไม่มีรหัสเชิญที่ใช้งานอยู่</p>`; return; }
+    listEl.innerHTML = "";
+    invites.forEach(inv => {
+      const el = document.createElement("div");
+      el.className = "invite-card";
+      el.innerHTML = `
+        <div class="row"><span>${inv.code}</span><span>${inv.role}${inv.cohort_year ? " · รุ่น " + inv.cohort_year : ""}${inv.position ? " · " + inv.position : ""}</span></div>
+        <div class="row"><span>ใช้แล้ว</span><span>${inv.used_count} / ${inv.max_uses}</span></div>
+      `;
+      listEl.appendChild(el);
+    });
+  }
+
+  document.getElementById("createInviteBtn").addEventListener("click", async () => {
+    const resultEl = document.getElementById("createResult");
+    resultEl.textContent = "";
+    
+    const { data, error } = await supabase.rpc("create_invite", {
+      p_role: document.getElementById("roleSelect").value,
+      p_cohort_year: document.getElementById("cohortInput").value.trim(),
+      p_position: document.getElementById("positionInput").value.trim(),
+      p_max_uses: parseInt(document.getElementById("maxUsesInput").value, 10) || 1,
+      p_expires_days: parseInt(document.getElementById("expiresInput").value, 10) || 30
+    });
+
+    if (error) { resultEl.textContent = "สร้างรหัสไม่สำเร็จ: " + error.message; resultEl.style.color = "#b03a2e"; return; }
+    if (!data.success) { resultEl.textContent = data.error; resultEl.style.color = "#b03a2e"; return; }
+
+    resultEl.textContent = `สร้างรหัสสำเร็จ: ${data.code}`;
+    resultEl.style.color = "var(--leaf-dark)";
+    loadInvites();
+  });
+</script>
+</body>
+</html>
